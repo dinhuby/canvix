@@ -120,6 +120,11 @@ function asHex(v: unknown, fallback: string): string {
   return typeof v === 'string' && HEX.test(v) ? v : fallback
 }
 
+/** Shape fill/stroke: hex or 'transparent' (the editor's own no-paint value, e.g. the default stroke). */
+function asPaint(v: unknown, fallback: string): string {
+  return v === 'transparent' ? v : asHex(v, fallback)
+}
+
 function asBool(v: unknown, fallback = false): boolean {
   return typeof v === 'boolean' ? v : fallback
 }
@@ -648,8 +653,8 @@ export function buildTools(deps: ToolDeps): ToolDef[] {
         y: { type: 'number' },
         width: { type: 'number' },
         height: { type: 'number' },
-        fill: { type: 'string', description: 'Hex #RRGGBB' },
-        stroke: { type: 'string', description: 'Hex border color (shapes) or line color' },
+        fill: { type: 'string', description: 'Hex #RRGGBB or "transparent"' },
+        stroke: { type: 'string', description: 'Hex border color (shapes) or line color, or "transparent"' },
         strokeWidth: { type: 'number', minimum: 0, maximum: 60 },
         cornerRadius: { type: 'number', minimum: 0, maximum: 400, description: 'rect only' },
       },
@@ -689,8 +694,8 @@ export function buildTools(deps: ToolDeps): ToolDef[] {
             y: clamp(asNumber(args.y, h * 0.25), -h, h),
             width: clamp(asNumber(args.width, Math.min(400, w * 0.4)), 8, w * 2),
             height: clamp(asNumber(args.height, Math.min(400, h * 0.3)), 8, h * 2),
-            fill: asHex(args.fill, '#00C4CC'),
-            stroke: asHex(args.stroke, 'transparent'),
+            fill: asPaint(args.fill, '#00C4CC'),
+            stroke: asPaint(args.stroke, 'transparent'),
             strokeWidth: clamp(asNumber(args.strokeWidth, 0), 0, 60),
             ...(shape === 'rect' ? { cornerRadius: clamp(asNumber(args.cornerRadius, 0), 0, 400) } : {}),
           })
@@ -1415,7 +1420,7 @@ const FRAME_KEYS = new Set([...COMMON_KEYS, 'frameShape', 'src', 'radius'])
 const EMBED_KEYS = new Set([...COMMON_KEYS, 'url', 'title', 'tint'])
 const CHART_KEYS = new Set([...COMMON_KEYS, 'kind', 'labels', 'series', 'barMode', 'hole', 'smooth', 'showGrid', 'showValues', 'showLegend', 'fill', 'textColor', 'fontSize'])
 
-function sanitizePatch(patch: Record<string, unknown>, el: AnyElement, pageW: number, pageH: number): Record<string, unknown> {
+export function sanitizePatch(patch: Record<string, unknown>, el: AnyElement, pageW: number, pageH: number): Record<string, unknown> {
   const allowed =
     el.type === 'text' ? TEXT_KEYS
     : el.type === 'image' ? IMAGE_KEYS
@@ -1470,9 +1475,12 @@ function sanitizePatch(patch: Record<string, unknown>, el: AnyElement, pageW: nu
       case 'borderColor':
       case 'headerFill':
       case 'textColor':
-      case 'tint':
-        out[key] = asHex(value, '#000000')
+      case 'tint': {
+        // an invalid color is dropped (element keeps its color) instead of silently turning black
+        const color = key === 'fill' || key === 'stroke' ? asPaint(value, '') : asHex(value, '')
+        if (color) out[key] = color
         break
+      }
       case 'src':
         out.src = isHttpsUrl(value) || (typeof value === 'string' && value.startsWith('data:image/')) ? value : ((el as { src?: string }).src ?? '')
         break
