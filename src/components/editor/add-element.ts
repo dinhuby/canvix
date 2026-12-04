@@ -15,7 +15,22 @@ import {
   type FrameShape,
 } from '@/lib/types'
 import { useEditorStore } from '@/store/editor-store'
-import { GRAPHICS } from '@/lib/editor-utils'
+import { GRAPHICS, pageSize } from '@/lib/editor-utils'
+
+/** Canva-style "set image as background": cover the page (aspect kept,
+ *  centered), unrotate, lock, send to back. */
+export function setImageAsBackground(id: string) {
+  const s = useEditorStore.getState()
+  const page = s.pages[s.currentPage]
+  const el = page?.elements.find((e) => e.id === id)
+  if (!el || !(el.width > 0 && el.height > 0)) return
+  const { width: pw, height: ph } = pageSize(page, s.width, s.height)
+  const k = Math.max(pw / el.width, ph / el.height)
+  const w = Math.round(el.width * k)
+  const h = Math.round(el.height * k)
+  s.updateElements([id], { x: Math.round((pw - w) / 2), y: Math.round((ph - h) / 2), width: w, height: h, rotation: 0, locked: true })
+  s.moveLayer(id, 'back')
+}
 
 /** center-ish placement with a small cascade so stacked adds are visible */
 export function placement(width: number, height: number, count: number) {
@@ -564,6 +579,8 @@ export async function uploadImageToLibrary(
   file: File,
   onProgress?: (ratio: number) => void,
 ): Promise<{ id: string; src: string; w: number; h: number }> {
+  const { isSvgFile, rasterizeSvgFile } = await import('@/lib/media/svg-raster')
+  if (isSvgFile(file)) file = await rasterizeSvgFile(file)
   if (!file.type.startsWith('image/')) throw new Error('Not an image')
   const { uploadMediaFile, mediaSrc } = await import('@/lib/media/media-client')
   const handle = await uploadMediaFile(file, onProgress)

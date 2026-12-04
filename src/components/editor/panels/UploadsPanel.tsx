@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Upload, Trash2, ImageIcon, Replace, Wallpaper, Music, Film, Loader2, Pencil } from 'lucide-react'
-import { replaceSelectedImage, addImageFromSrc, addAudioFromLibrary, addVideoFromLibrary, uploadImageToLibrary, addAudioFromFile, addVideoFromFile, probeImageSize } from '../add-element'
+import { replaceSelectedImage, addImageFromSrc, addAudioFromLibrary, addVideoFromLibrary, uploadImageToLibrary, addAudioFromFile, addVideoFromFile, probeImageSize, setImageAsBackground } from '../add-element'
 import { createImageElement } from '@/lib/types'
 import { useEditorStore } from '@/store/editor-store'
 import { toast } from '@/hooks/use-toast'
@@ -137,22 +137,9 @@ export function UploadsPanel() {
   const setAsBackground = async (item: LibraryItem) => {
     const { w, h } = await probeImageSize(`/api/media/${item.id}`)
     const state = useEditorStore.getState()
-    const ratio = Math.max(state.width / w, state.height / h)
-    const bw = Math.round(w * ratio)
-    const bh = Math.round(h * ratio)
-    state.addElement(
-      createImageElement(`/api/media/${item.id}`, w, h, {
-        x: Math.round((state.width - bw) / 2),
-        y: Math.round((state.height - bh) / 2),
-        width: bw,
-        height: bh,
-      })
-    )
+    state.addElement(createImageElement(`/api/media/${item.id}`, w, h, { width: w, height: h }))
     const el = useEditorStore.getState().pages[useEditorStore.getState().currentPage].elements.at(-1)
-    if (el) {
-      state.moveLayer(el.id, 'back')
-      state.setLock([el.id], true)
-    }
+    if (el) setImageAsBackground(el.id)
     toast({ title: 'Set as background' })
   }
 

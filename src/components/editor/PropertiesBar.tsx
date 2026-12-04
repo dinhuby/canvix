@@ -11,8 +11,9 @@ import {
   FlipHorizontal, FlipVertical, Sun, Contrast, Palette, RotateCcw, Replace, Lock, LockOpen,
   Layers, SquareDashed, Crop, Spline, Table2, Rows3, Columns3, Trash, Upload, ExternalLink,
   Music, Film, Play, Repeat, Volume2, VolumeX, SlidersHorizontal, Activity, Puzzle, LayoutGrid, Wand2,
-  BarChart3, LineChart, PieChart, ScatterChart, List, ListOrdered, Languages, Shrink, Hexagon, Shapes,
+  BarChart3, LineChart, PieChart, ScatterChart, List, ListOrdered, Languages, Shrink, Hexagon, Shapes, Wallpaper,
 } from 'lucide-react'
+import { setImageAsBackground } from './add-element'
 import { useEditorStore, selectedElements, currentPageData } from '@/store/editor-store'
 import type { AudioElement, ChartElement, ChartSeries, EmbedElement, FrameElement, ImageElement, LineElement, PluginElement, ShapeElement, StickerElement, TableElement, TextElement, VideoElement, AnyElement, FrameShape, ChartKind } from '@/lib/types'
 import { FRAME_SHAPES, isGroup, CHART_KINDS, CHART_KIND_LABELS } from '@/lib/types'
@@ -452,6 +453,9 @@ export function ContextToolbar({ variant = 'topbar' }: { variant?: 'topbar' | 'm
           <UpscaleButton el={image} />
           <BrushEraserDialog el={image} />
           <AltTextPopover el={image} />
+          <TBtn onClick={() => setImageAsBackground(image.id)} title="Set image as background" ariaLabel="Set image as background">
+            <Wallpaper size={14} />
+          </TBtn>
           <Divider />
           <ImageFilterPopover el={image} ids={ids} />
           <ToolbarPopover trigger={(open) => (

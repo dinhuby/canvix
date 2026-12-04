@@ -489,10 +489,12 @@ export default function Editor() {
       if (!images.length) return
       const { addImageFromFile, fillFrameAt, readImageFile } = await import('./add-element')
       const { canvasBridge } = await import('./canvas/canvas-bridge')
+      const { isSvgFile, rasterizeSvgFile } = await import('@/lib/media/svg-raster')
       let ok = 0
       let filled = 0
-      for (const file of images) {
+      for (const raw of images) {
         try {
+          const file = isSvgFile(raw) ? await rasterizeSvgFile(raw) : raw
           // v0.6: dropping over a frame fills the frame instead of adding an image
           const { src, w, h } = await readImageFile(file)
           const pageX = (e.clientX - canvasBridge.pan.x) / canvasBridge.zoom

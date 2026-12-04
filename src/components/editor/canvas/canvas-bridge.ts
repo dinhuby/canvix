@@ -48,6 +48,8 @@ export async function captureStage(opts: {
   pixelScale: number
   mimeType?: 'image/png' | 'image/jpeg' | 'image/webp'
   quality?: number
+  /** hide the page background rect (PNG/WebP keep the alpha) */
+  transparent?: boolean
 }): Promise<string> {
   const { stage, layer, pageWidth, pageHeight, zoom, pan } = canvasBridge
   if (!stage || !layer) throw new Error('Canvas not ready')
@@ -67,6 +69,8 @@ export async function captureStage(opts: {
   const grid = layer.findOne('.grid')
   const gridWasVisible = grid ? grid.visible() : false
   if (grid && gridWasVisible) grid.visible(false)
+  const bg = opts.transparent ? layer.findOne('.page-bg') : undefined
+  if (bg) bg.visible(false)
   layer.batchDraw()
   try {
     await nextFrame()
@@ -87,6 +91,7 @@ export async function captureStage(opts: {
     if (prevClip) layer.clip(prevClip)
     else layer.clip(null)
     if (grid && gridWasVisible) grid.visible(true)
+    if (bg) bg.visible(true)
     layer.batchDraw()
   }
 }

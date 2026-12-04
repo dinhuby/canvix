@@ -48,6 +48,17 @@ function triggerDownload(url: string, filename: string) {
   a.remove()
 }
 
+/** several pages → one ZIP (carousel posts) instead of N downloads */
+async function downloadZip(files: { name: string; data: Uint8Array }[], filename: string) {
+  const { ZipWriter } = await import('@/lib/pptx/zip-writer')
+  const zip = new ZipWriter()
+  // PNG/JPG/WebP are already compressed — store them; SVG text deflates well
+  for (const f of files) await zip.addBytes(f.name, f.data, { store: !f.name.endsWith('.svg') })
+  const url = URL.createObjectURL(new Blob([(await zip.finalize()) as BlobPart], { type: 'application/zip' }))
+  triggerDownload(url, filename)
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
 const SCALES = [
   { id: 1, label: '1×', hint: 'Standard' },
   { id: 2, label: '2×', hint: 'High-res' },
@@ -91,6 +102,8 @@ export function ExportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   const [format, setFormat] = useState<FormatId>('png')
   const [scale, setScale] = useState(2)
   const [allPages, setAllPages] = useState(false)
+  const [transparent, setTransparent] = useState(false)
+  const canBeTransparent = format === 'png' || format === 'webp' || format === 'svg'
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
   const [progressLabel, setProgressLabel] = useState('')
@@ -272,14 +285,20 @@ export function ExportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
         // file is portable (deep-copy inside — the live pages untouched)
         const { inlineMediaImages } = await import('@/lib/svg-export')
         const inlined = await inlineMediaImages(pagesToExport)
-        const svgs = exportDesignToSVGs(inlined, canvasBridge.pageWidth, canvasBridge.pageHeight)
-        for (let k = 0; k < svgs.length; k++) {
-          const suffix = svgs.length > 1 ? `-page-${(allPages ? 0 : currentPage) + k + 1}` : ''
-          downloadSVG(svgs[k], `${base}${suffix}.svg`)
-          if (svgs.length > 1) await new Promise((r) => setTimeout(r, 380))
+        const svgPages = transparent
+          ? inlined.map((p) => ({ ...p, background: { type: 'solid' as const, color: 'none' } }))
+          : inlined
+        const svgs = exportDesignToSVGs(svgPages, canvasBridge.pageWidth, canvasBridge.pageHeight)
+        if (svgs.length === 1) downloadSVG(svgs[0], `${base}.svg`)
+        else {
+          const enc = new TextEncoder()
+          await downloadZip(
+            svgs.map((svg, k) => ({ name: `${base}-page-${k + 1}.svg`, data: enc.encode(svg) })),
+            `${base}.zip`,
+          )
         }
         toast({
-          title: `SVG downloaded (${svgs.length} file${svgs.length > 1 ? 's' : ''})`,
+          title: svgs.length > 1 ? `ZIP downloaded (${svgs.length} SVG files)` : 'SVG downloaded',
           description: 'Text keeps font-family references — viewers fall back to installed fonts.',
         })
         onOpenChange(false)
@@ -319,6 +338,7 @@ export function ExportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
         format === 'png' ? 'image/png' : format === 'jpg' ? 'image/jpeg' : 'image/webp'
       const indices = allPages ? pages.map((_, i) => i) : [currentPage]
       const savedPage = currentPage
+      const files: { name: string; data: Uint8Array }[] = []
       for (let k = 0; k < indices.length; k++) {
         const idx = indices[k]
         if (idx !== useEditorStore.getState().currentPage) {
@@ -330,17 +350,18 @@ export function ExportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
           pixelScale: scale,
           mimeType,
           quality: format === 'webp' ? WEBP_QUALITY : 0.94,
+          transparent: transparent && canBeTransparent,
         })
         // honest-degradation guard: if the browser handed back PNG
         // bytes despite the webp request, refuse rather than save a
         // mislabelled file (the Safari fallback path)
         if (format === 'webp') assertWebpDataUrl(url)
-        const suffix = indices.length > 1 ? `-page-${idx + 1}` : ''
-        triggerDownload(url, `${base}${suffix}.${format}`)
-        if (indices.length > 1) await new Promise((r) => setTimeout(r, 380))
+        if (indices.length === 1) triggerDownload(url, `${base}.${format}`)
+        else files.push({ name: `${base}-page-${idx + 1}.${format}`, data: new Uint8Array(await (await fetch(url)).arrayBuffer()) })
       }
       if (savedPage !== useEditorStore.getState().currentPage) setCurrentPage(savedPage)
-      toast({ title: `Downloaded ${pageCount} ${pageCount > 1 ? 'files' : 'file'}` })
+      if (files.length) await downloadZip(files, `${base}.zip`)
+      toast({ title: files.length ? `ZIP downloaded (${files.length} ${format.toUpperCase()} files)` : 'Downloaded 1 file' })
       onOpenChange(false)
     } catch (err) {
       console.error('Export failed', err)
@@ -556,9 +577,19 @@ export function ExportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
             <label className="flex items-center justify-between rounded-xl border border-black/10 px-4 py-3 cursor-pointer">
               <span className="text-sm font-medium">
                 {format === 'pdf' || format === 'pptx' ? 'Include all pages' : 'Download all pages'}
-                <span className="block text-[11px] text-muted-foreground font-normal">{format === 'pdf' || format === 'pptx' ? `${pages.length} pages in one ${format.toUpperCase()} file` : `${pages.length} files, one per page`}</span>
+                <span className="block text-[11px] text-muted-foreground font-normal">{format === 'pdf' || format === 'pptx' ? `${pages.length} pages in one ${format.toUpperCase()} file` : `${pages.length} files, one per page, in one ZIP`}</span>
               </span>
               <input type="checkbox" checked={allPages} onChange={(e) => setAllPages(e.target.checked)} className="accent-[#00C4CC] h-4 w-4" />
+            </label>
+          )}
+
+          {canBeTransparent && (
+            <label className="flex items-center justify-between rounded-xl border border-black/10 px-4 py-3 cursor-pointer">
+              <span className="text-sm font-medium">
+                Transparent background
+                <span className="block text-[11px] text-muted-foreground font-normal">Removes the page background — for logos &amp; stickers</span>
+              </span>
+              <input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} className="accent-[#00C4CC] h-4 w-4" />
             </label>
           )}
         </div>
